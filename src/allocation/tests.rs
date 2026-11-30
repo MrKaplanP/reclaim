@@ -672,6 +672,20 @@ fn file_types_are_recognised_from_their_first_bytes() {
 }
 
 #[test]
+fn compound_file_heads_are_sniffed_without_reading_past_them() {
+    // NTFS exclusion reads a file's first 512 bytes and sniffs 64 of them; a
+    // 4096-byte-sector CFB keeps its root entry far beyond that.
+    let msi = include_bytes!("../../tests/fixtures/formats/cfb4.msi");
+    assert_eq!(crate::sniff_kind(&msi[..512]), Some("ole"));
+    assert_eq!(crate::sniff_kind(&msi[..8]), Some("ole"));
+    assert_eq!(crate::formats::kind("cfb", msi), "msi");
+    let mut corrupt = msi[..512].to_vec();
+    corrupt[30..32].copy_from_slice(&0xffffu16.to_le_bytes());
+    corrupt[48..52].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(crate::sniff_kind(&corrupt), Some("ole"));
+}
+
+#[test]
 fn stale_tar_record_does_not_claim_extents() {
     let archive = include_bytes!("../../tests/fixtures/formats/sample.tar");
     let block = crate::formats::TAR_HEADER_SIZE as u64;

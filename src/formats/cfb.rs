@@ -138,10 +138,19 @@ pub(super) fn end(b: &[u8], cancel: &AtomicBool) -> Probe {
     }
     Ok(end)
 }
+/// Names a CFB by its root CLSID. `b` may hold only the first bytes of a file
+/// (signature sniffing passes 64), so when the root entry is not in `b` the
+/// file is the generic "ole" rather than an out-of-bounds read.
 pub(super) fn kind(b: &[u8]) -> &'static str {
-    let size = 1usize << le16(b, 30);
-    let root = (le32(b, 48) + 1) * size;
-    let guid = &b[root + 80..root + 96];
+    let guid = (|| {
+        let size = 1usize.checked_shl(u32::try_from(le16(b, 30)).ok()?)?;
+        let root = le32(b, 48).checked_add(1)?.checked_mul(size)?;
+        let start = root.checked_add(80)?;
+        b.get(start..start.checked_add(16)?)
+    })();
+    let Some(guid) = guid else {
+        return "ole";
+    };
     if guid[4..] != [0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46] {
         return "ole";
     }
