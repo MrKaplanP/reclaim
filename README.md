@@ -12,7 +12,7 @@
 
 </div>
 
-![Reclaim showing a list of drives to scan, with a USB drive selected](docs/screenshots/reclaim-drives.png)
+![Animated demo: opening a disk image in Reclaim, scanning it, previewing a recovered photo and saving the recovered files](docs/media/reclaim-demo.gif)
 
 ## Lost files just now? Do this first
 
