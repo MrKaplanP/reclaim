@@ -4,6 +4,7 @@
   "buildCommand": "npm run build",
   "ignoreCommand": "base=\"$VERCEL_GIT_PREVIOUS_SHA\"; if [ -n \"$base\" ] && git cat-file -e \"$base^{commit}\" 2>/dev/null && git diff --quiet \"$base\" HEAD -- .; then exit 0; else exit 1; fi",
   "outputDirectory": "dist",
+  "git": { "deploymentEnabled": { "main": true, "*": false } },
   "trailingSlash": true,
   "redirects": [
     { "source": "/en", "destination": "/", "permanent": true },
