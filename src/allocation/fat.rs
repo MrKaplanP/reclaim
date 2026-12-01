@@ -323,18 +323,13 @@ fn read_clusters(
 
 /// The clusters a deleted file stored in one piece from `start` would use,
 /// if all of them are still unused.
-fn free_run(plan: &Plan, heap: directory::Heap, start: u64, size: u64) -> Option<Vec<u64>> {
+fn free_run(plan: &Plan, heap: directory::Heap, start: u64, size: u64) -> Option<(u64, u64)> {
     let count = heap.cluster_count(size);
-    let end = start.checked_add(count)?;
-    if end.checked_sub(1)? > heap.last {
-        return None;
-    }
-    let clusters: Vec<u64> = (start..end).collect();
-    let extents = heap.extents(&clusters)?;
-    extents
-        .iter()
-        .all(|(at, length)| plan.is_unused(*at, *length))
-        .then_some(clusters)
+    let last = start.checked_add(count.checked_sub(1)?)?;
+    heap.offset(last)?;
+    let offset = heap.offset(start)?;
+    let length = count.checked_mul(heap.cluster_size)?;
+    plan.is_unused(offset, length).then_some((offset, length))
 }
 
 /// Deleted files named in FAT12/16/32 directories, assumed stored in one
@@ -385,13 +380,10 @@ fn classic_files(
                     }
                 }
                 directory::FatEntry::Deleted(name, size, cluster) => {
-                    let Some(clusters) = free_run(plan, heap, cluster, size) else {
+                    let Some(extent) = free_run(plan, heap, cluster, size) else {
                         continue;
                     };
-                    if let Some(found) = heap
-                        .extents(&clusters)
-                        .and_then(|extents| directory::found(name, size, extents))
-                    {
+                    if let Some(found) = directory::found(name, size, vec![extent]) {
                         files.push(found);
                     }
                     if files.len() >= directory::MAX_FILES {
@@ -618,24 +610,20 @@ fn exfat_files(
                     }
                 }
                 directory::ExfatEntry::Deleted(name, size, cluster, contiguous) => {
-                    let clusters = if !contiguous
+                    let extents = if !contiguous
                         && let Some(found) = chain(input, table, cluster, 64, heap, total, cancel)?
                         && heap.cluster_count(size) == found.len() as u64
-                        && heap.extents(&found).is_some_and(|extents| {
-                            extents.iter().all(|(at, len)| plan.is_unused(*at, *len))
-                        }) {
-                        Some(found)
+                        && let Some(extents) = heap.extents(&found)
+                        && extents.iter().all(|(at, len)| plan.is_unused(*at, *len))
+                    {
+                        Some(extents)
                     } else {
-                        None
+                        free_run(plan, heap, cluster, size).map(|extent| vec![extent])
                     };
-                    let Some(clusters) = clusters.or_else(|| free_run(plan, heap, cluster, size))
-                    else {
+                    let Some(extents) = extents else {
                         continue;
                     };
-                    if let Some(found) = heap
-                        .extents(&clusters)
-                        .and_then(|extents| directory::found(name, size, extents))
-                    {
+                    if let Some(found) = directory::found(name, size, extents) {
                         files.push(found);
                     }
                     if files.len() >= directory::MAX_FILES {

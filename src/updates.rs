@@ -303,6 +303,13 @@ impl Updates {
                             self.release = None;
                         }
                         Err(e) => {
+                            if opened_installer
+                                && self.downloaded.as_ref().is_some_and(|path| {
+                                    matches!(path.try_exists(), Ok(false))
+                                })
+                            {
+                                self.downloaded = None;
+                            }
                             self.status =
                                 reclaim::i18n::explain("The update could not be installed: {0}", e);
                         }
