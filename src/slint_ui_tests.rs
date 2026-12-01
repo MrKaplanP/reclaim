@@ -707,7 +707,22 @@ fn refresh_buttons_animate_even_when_results_do_not_change() {
             i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, &i18n::t(label))
                 .next()
                 .unwrap();
-        button.invoke_accessible_default_action();
+        let position = button.absolute_position();
+        let size = button.size();
+        let center = slint::LogicalPosition::new(
+            position.x + size.width / 2.0,
+            position.y + size.height / 2.0,
+        );
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerPressed {
+                position: center,
+                button: slint::platform::PointerEventButton::Left,
+            });
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerReleased {
+                position: center,
+                button: slint::platform::PointerEventButton::Left,
+            });
         i_slint_backend_testing::mock_elapsed_time(Duration::ZERO);
         assert_eq!(count.get(), 1);
         assert!(!button.accessible_enabled().unwrap());

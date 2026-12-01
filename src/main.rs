@@ -656,7 +656,6 @@ impl Reclaim {
         waited_too_long
     }
     fn apply_drive_update(&mut self, result: Result<Vec<drives::Drive>, String>) {
-        self.drives_loading = false;
         match result {
             Ok(drives) => {
                 let was_drive = self
@@ -758,9 +757,16 @@ impl Reclaim {
             .as_mut()
             .map(drives::DriveMonitor::take_update)
         {
-            Some(Ok(Some(result))) => {
+            Some(Ok(Some(update))) => {
                 changed = true;
-                self.apply_drive_update(result);
+                if self
+                    .drives_loading_since
+                    .is_some_and(|requested_at| update.started_at >= requested_at)
+                {
+                    self.drives_loading = false;
+                    self.drives_loading_since = None;
+                }
+                self.apply_drive_update(update.inventory);
             }
             Some(Err(drives::Stopped)) => {
                 // The worker died: a refresh waiting on it would spin forever,
@@ -776,6 +782,8 @@ impl Reclaim {
         match self.drive_receiver.as_ref().map(mpsc::Receiver::try_recv) {
             Some(Ok(result)) => {
                 self.drive_receiver = None;
+                self.drives_loading = false;
+                self.drives_loading_since = None;
                 changed = true;
                 self.apply_drive_update(result);
             }
@@ -783,6 +791,7 @@ impl Reclaim {
                 // The lookup thread ended without an answer; stop waiting.
                 self.drive_receiver = None;
                 self.drives_loading = false;
+                self.drives_loading_since = None;
                 changed = true;
             }
             _ => {}

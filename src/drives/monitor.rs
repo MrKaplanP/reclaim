@@ -8,16 +8,22 @@
 use super::Drive;
 use std::{
     sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 type Inventory = Result<Vec<Drive>, String>;
+
+#[derive(Debug)]
+pub struct InventoryUpdate {
+    pub started_at: Instant,
+    pub inventory: Inventory,
+}
 
 /// The drive monitor's worker thread has ended.
 #[derive(Debug)]
 pub struct Stopped;
 
 pub struct DriveMonitor {
-    updates: Receiver<Inventory>,
+    updates: Receiver<InventoryUpdate>,
     refresh: SyncSender<()>,
 }
 impl DriveMonitor {
@@ -29,7 +35,7 @@ impl DriveMonitor {
     }
     /// The newest inventory, or `Err(Stopped)` once the worker is gone and
     /// nothing is left to read, so a refresh waiting on it can be given up.
-    pub fn take_update(&mut self) -> Result<Option<Inventory>, Stopped> {
+    pub fn take_update(&mut self) -> Result<Option<InventoryUpdate>, Stopped> {
         let mut latest = None;
         loop {
             match self.updates.try_recv() {
@@ -63,9 +69,23 @@ fn watch_with(
             let mut previous = None;
             let mut force = true;
             loop {
+                let started_at = Instant::now();
                 let current = discover();
                 if force || previous.as_ref() != Some(&current) {
-                    match updates.try_send(current.clone()) {
+                    let update = InventoryUpdate {
+                        started_at,
+                        inventory: current.clone(),
+                    };
+                    // A requested refresh must be delivered even if an automatic
+                    // snapshot is already waiting for the UI.
+                    let sent = if force {
+                        updates
+                            .send(update)
+                            .map_err(|err| TrySendError::Disconnected(err.0))
+                    } else {
+                        updates.try_send(update)
+                    };
+                    match sent {
                         Ok(()) => {
                             previous = Some(current);
                         }
@@ -123,6 +143,7 @@ mod tests {
                 .updates
                 .recv_timeout(Duration::from_secs(1))
                 .unwrap()
+                .inventory
                 .unwrap()
                 .len(),
             1
@@ -137,6 +158,7 @@ mod tests {
                 .updates
                 .recv_timeout(Duration::from_secs(1))
                 .unwrap()
+                .inventory
                 .unwrap()
                 .len(),
             2
@@ -147,6 +169,7 @@ mod tests {
                 .updates
                 .recv_timeout(Duration::from_secs(1))
                 .unwrap()
+                .inventory
                 .unwrap()[0]
                 .name,
             "two"
@@ -157,6 +180,7 @@ mod tests {
                 .updates
                 .recv_timeout(Duration::from_secs(1))
                 .unwrap()
+                .inventory
                 .unwrap()
                 .len(),
             1
@@ -166,21 +190,50 @@ mod tests {
             .updates
             .recv_timeout(Duration::from_secs(1))
             .unwrap()
+            .inventory
             .unwrap_err();
         *state.lock().unwrap() = Ok(vec![drive("two")]);
         monitor
             .updates
             .recv_timeout(Duration::from_secs(1))
             .unwrap()
+            .inventory
             .unwrap();
     }
+    #[test]
+    fn manual_refresh_delivers_a_fresh_result_behind_an_older_snapshot() {
+        let (started, starts) = mpsc::channel();
+        let monitor = watch_with(Duration::from_secs(60), move || {
+            started.send(()).unwrap();
+            Ok(vec![drive("one")])
+        })
+        .unwrap();
+
+        starts.recv_timeout(Duration::from_secs(1)).unwrap();
+        let requested_at = Instant::now();
+        assert!(monitor.request_refresh());
+        starts.recv_timeout(Duration::from_secs(1)).unwrap();
+
+        let older = monitor
+            .updates
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap();
+        let fresh = monitor
+            .updates
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap();
+        assert!(older.started_at <= requested_at);
+        assert!(fresh.started_at >= requested_at);
+        assert_eq!(fresh.inventory, older.inventory);
+    }
+
     #[test]
     fn a_worker_that_dies_is_reported_instead_of_leaving_a_refresh_waiting() {
         let mut monitor =
             watch_with(Duration::from_millis(10), || panic!("discovery crashed")).unwrap();
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(2);
         while matches!(monitor.take_update(), Ok(None)) {
-            assert!(std::time::Instant::now() < deadline, "stop was never seen");
+            assert!(Instant::now() < deadline, "stop was never seen");
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(monitor.take_update().is_err());

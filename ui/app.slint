@@ -357,13 +357,16 @@ component Card inherits Rectangle { clip: true; background: Palette.surface; bor
 // for stopping work in progress, outlined otherwise, borderless (`quiet`) for low-emphasis actions.
 // Rotate the path coordinates: the software renderer does not implement item rotation.
 component RefreshSpin inherits Path {
-    private property <angle> phase: Motion.reduce ? 0deg : mod(animation-tick() / 1ms, 700) / 700 * 360deg;
+    private property <duration> started;
+    init => { root.started = animation-tick(); }
+    private property <angle> phase: Motion.reduce ? 0deg : mod((animation-tick() - root.started) / 1ms, 700) / 700 * 360deg;
     pure function rx(x: float, y: float) -> float { return 12 + (x - 12) * cos(root.phase) - (y - 12) * sin(root.phase); }
     pure function ry(x: float, y: float) -> float { return 12 + (x - 12) * sin(root.phase) + (y - 12) * cos(root.phase); }
     viewbox-width: 24; viewbox-height: 24;
     fill: transparent; stroke-width: 1.3px; stroke-line-cap: round; stroke-line-join: round;
-    MoveTo { x: root.rx(20, 7); y: root.ry(20, 7); }
-    ArcTo { radius-x: 9; radius-y: 9; large-arc: true; sweep: false; x: root.rx(21, 16); y: root.ry(21, 16); }
+    // Both endpoints are sqrt(80) units from the rotation center (12, 12).
+    MoveTo { x: root.rx(20, 8); y: root.ry(20, 8); }
+    ArcTo { radius-x: 8.944272; radius-y: 8.944272; large-arc: true; sweep: false; x: root.rx(20, 16); y: root.ry(20, 16); }
     MoveTo { x: root.rx(20, 2); y: root.ry(20, 2); }
     LineTo { x: root.rx(20, 8); y: root.ry(20, 8); }
     LineTo { x: root.rx(14, 8); y: root.ry(14, 8); }
