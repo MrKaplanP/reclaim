@@ -493,6 +493,7 @@ fn update_notice_can_be_dismissed_and_release_notes_open_only_on_request() {
                 ui.global::<Palette<'_>>()
                     .set_theme(if dark { 2 } else { 1 });
                 ui.set_page(0);
+                ui.set_page(2);
                 ui.set_update_notice(true);
                 ui.set_update_details_open(false);
                 let snapshot = ui.window().take_snapshot().unwrap();
@@ -514,6 +515,12 @@ fn update_notice_can_be_dismissed_and_release_notes_open_only_on_request() {
                 .next()
                 .expect("dismiss update notice");
                 later.invoke_accessible_default_action();
+                assert_eq!(
+                    ui.get_page(),
+                    2,
+                    "the notice can be dismissed from Settings"
+                );
+                ui.set_page(0);
                 assert!(!ui.get_update_notice());
                 assert!(ui.get_update_available());
                 assert!(!installed.get());
@@ -1083,7 +1090,7 @@ fn scan_status_renders_on_one_line_in_every_direction() {
 /// resize between "scanning" and a named slow check.
 #[test]
 fn layout_is_clear_and_steady_on_every_page_language_and_size() {
-    use crate::layout_checks::{assert_controls_clear, assert_steady};
+    use crate::layout_checks::{assert_control_bounds, assert_controls_clear, assert_steady};
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
         i_slint_backend_testing::TestingBackendOptions {
             renderer_name: Some("software".into()),
@@ -1159,11 +1166,21 @@ fn layout_is_clear_and_steady_on_every_page_language_and_size() {
                         state.sync_ui(&ui);
                         ui.set_update_notice(notice);
                         ui.window().take_snapshot().unwrap();
-                        assert_controls_clear(
-                            &ui,
-                            window,
-                            &format!("{code} {width}x{height} page {page} {name}"),
-                        );
+                        let context = format!("{code} {width}x{height} page {page} {name}");
+                        if notice {
+                            let dialog =
+                                i_slint_backend_testing::ElementHandle::find_by_element_id(
+                                    &ui,
+                                    "AppWindow::update-dialog",
+                                )
+                                .next();
+                            assert!(dialog.is_some(), "missing update dialog in {context}");
+                            if let Some(dialog) = dialog {
+                                assert_control_bounds(&dialog, window, &context);
+                            }
+                        } else {
+                            assert_controls_clear(&ui, window, &context);
+                        }
                     }
                 }
                 ui.set_update_notice(false);
@@ -1382,6 +1399,16 @@ fn package_managed_updates_hide_the_native_installer_action() {
         .next()
         .is_none()
     );
+    let find_preference = || {
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+            &ui,
+            &i18n::t("Check for updates automatically"),
+        )
+        .find(|item| {
+            item.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Switch)
+        })
+    };
+    assert!(find_preference().is_none());
     ui.set_updates_managed(false);
     ui.window().take_snapshot().unwrap();
     assert!(
@@ -1392,6 +1419,20 @@ fn package_managed_updates_hide_the_native_installer_action() {
         .next()
         .is_some()
     );
+    let weak = ui.as_weak();
+    ui.on_toggle_automatic_update_checks(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_automatic_update_checks(!ui.get_automatic_update_checks());
+        }
+    });
+    if let Some(preference) = find_preference() {
+        preference.invoke_accessible_default_action();
+    }
+    assert!(!ui.get_automatic_update_checks());
+    if let Some(preference) = find_preference() {
+        preference.invoke_accessible_default_action();
+    }
+    assert!(ui.get_automatic_update_checks());
 }
 
 #[test]
@@ -2089,6 +2130,9 @@ fn update_flow_previews() {
             ui.set_update_available(false);
             ui.set_update_title("".into());
             shot("settings-not-checked");
+            ui.set_automatic_update_checks(false);
+            shot("settings-automatic-checks-off");
+            ui.set_automatic_update_checks(true);
             ui.set_update_busy(true);
             ui.set_update_check_feedback(true);
             ui.set_update_status(i18n::t("Checking for updates…").into());

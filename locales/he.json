@@ -329,5 +329,7 @@
   "partition array checksum mismatch": "סכום הביקורת של טבלת המחיצות אינו תואם",
   "short disk GUID": "מזהה ה־GUID של הדיסק קצר מדי",
   "invalid disk GUID": "מזהה ה־GUID של הדיסק אינו תקין",
-  "unknown logical sector size": "גודל סקטור לוגי לא ידוע"
+  "unknown logical sector size": "גודל סקטור לוגי לא ידוע",
+  "Check for updates automatically": "בדיקה אוטומטית של עדכונים",
+  "Could not save the update preference.": "לא ניתן היה לשמור את העדפת העדכון."
 }

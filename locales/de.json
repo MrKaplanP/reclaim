@@ -329,5 +329,7 @@
   "partition array checksum mismatch": "Prüfsumme der Partitionstabelle stimmt nicht",
   "short disk GUID": "Datenträger-GUID zu kurz",
   "invalid disk GUID": "Ungültige Datenträger-GUID",
-  "unknown logical sector size": "Unbekannte logische Sektorgröße"
+  "unknown logical sector size": "Unbekannte logische Sektorgröße",
+  "Check for updates automatically": "Automatisch nach Updates suchen",
+  "Could not save the update preference.": "Die Update-Einstellung konnte nicht gespeichert werden."
 }

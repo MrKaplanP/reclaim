@@ -329,5 +329,7 @@
   "partition array checksum mismatch": "a soma de verificação da tabela de partições não confere",
   "short disk GUID": "GUID do disco curto demais",
   "invalid disk GUID": "GUID do disco inválido",
-  "unknown logical sector size": "tamanho de setor lógico desconhecido"
+  "unknown logical sector size": "tamanho de setor lógico desconhecido",
+  "Check for updates automatically": "Verificar atualizações automaticamente",
+  "Could not save the update preference.": "Não foi possível guardar a preferência de atualização."
 }

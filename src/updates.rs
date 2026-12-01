@@ -23,6 +23,8 @@ pub struct Updates {
     release: Option<Release>,
     downloaded: Option<PathBuf>,
     checked: bool,
+    automatic_checks_disabled: bool,
+    preference_path: Option<PathBuf>,
     manual_check: bool,
     installing: bool,
     // The worker only launches an already verified installer; it does not finish the update.
@@ -40,7 +42,9 @@ impl Updates {
         let dismissal_path = crate::update_runtime::cache_root()
             .ok()
             .map(|folder| folder.join("dismissed-version"));
-        Self::with_dismissal_path(dismissal_path)
+        let mut updates = Self::with_dismissal_path(dismissal_path);
+        updates.load_preference(reclaim::i18n::config_path("automatic-update-checks.json"));
+        updates
     }
     fn with_dismissal_path(dismissal_path: Option<PathBuf>) -> Self {
         let dismissed = dismissal_path.as_ref().and_then(|path| {
@@ -65,11 +69,43 @@ impl Updates {
             ..Self::default()
         }
     }
+    fn load_preference(&mut self, path: Option<PathBuf>) {
+        self.automatic_checks_disabled = path.as_ref().is_some_and(|path| {
+            let Ok(file) = std::fs::File::open(path) else {
+                return false;
+            };
+            let mut value = String::new();
+            file.take(16).read_to_string(&mut value).is_ok() && value.trim() == "false"
+        });
+        self.preference_path = path;
+    }
+    pub fn automatic_checks(&self) -> bool {
+        !self.automatic_checks_disabled
+    }
+    pub fn set_automatic_checks(&mut self, enabled: bool) -> std::io::Result<()> {
+        let path = self
+            .preference_path
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("Settings directory unavailable"))?;
+        let folder = path
+            .parent()
+            .ok_or_else(|| std::io::Error::other("Invalid settings path"))?;
+        std::fs::create_dir_all(folder)?;
+        let mut file = tempfile::NamedTempFile::new_in(folder)?;
+        file.write_all(if enabled { b"true" } else { b"false" })?;
+        file.as_file().sync_all()?;
+        file.persist(path).map_err(|error| error.error)?;
+        self.automatic_checks_disabled = !enabled;
+        if !enabled && !self.manual_check {
+            self.notice_visible = false;
+        }
+        Ok(())
+    }
     pub fn installing(&self) -> bool {
         self.installing
     }
     pub fn check_automatically(&mut self) {
-        if !self.checked {
+        if self.automatic_checks() && !self.checked {
             self.start_check(false);
         }
     }
@@ -199,6 +235,11 @@ impl Updates {
             match message {
                 Message::Checked(result) => {
                     self.receiver = None;
+                    if !self.manual_check && !self.automatic_checks() {
+                        // An automatic request may have started before the setting changed.
+                        self.checked = false;
+                        continue;
+                    }
                     match result {
                         Ok(release) => {
                             if self.release.as_ref().map(|r| &r.version)
@@ -206,9 +247,9 @@ impl Updates {
                             {
                                 self.downloaded = None;
                             }
-                            self.notice_visible = release
-                                .as_ref()
-                                .is_some_and(|r| self.dismissed.as_ref() != Some(&r.version));
+                            self.notice_visible = release.as_ref().is_some_and(|r| {
+                                self.manual_check || self.dismissed.as_ref() != Some(&r.version)
+                            });
                             // The available version is presented separately from operation feedback.
                             // Say when it was checked, not that it is the newest:
                             // the answer is only as fresh as the check.
@@ -445,6 +486,41 @@ mod tests {
         checked(&mut updates, Ok(Some(release("2.0.1"))));
         assert!(updates.notice_visible);
     }
+    #[test]
+    fn automatic_opt_out_persists_and_manual_results_still_open_the_notice() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder
+            .path()
+            .join("config")
+            .join("automatic-update-checks.json");
+        let mut updates = Updates::default();
+        updates.load_preference(Some(path.clone()));
+        assert!(updates.automatic_checks());
+        updates.set_automatic_checks(false)?;
+        updates.load_preference(Some(path));
+        assert!(!updates.automatic_checks());
+        updates.check_automatically();
+        assert!(!updates.busy());
+
+        checked(&mut updates, Ok(Some(release("2.0.0"))));
+        assert!(
+            !updates.available(),
+            "ignore a late automatic result after opting out"
+        );
+        assert!(!updates.notice_visible);
+        updates.manual_check = true;
+        checked(&mut updates, Ok(Some(release("2.0.0"))));
+        updates.dismiss();
+        checked(&mut updates, Ok(Some(release("2.0.0"))));
+        assert!(
+            updates.notice_visible,
+            "an explicit check can rediscover a dismissed release"
+        );
+        updates.set_automatic_checks(true)?;
+        assert!(updates.automatic_checks());
+        Ok(())
+    }
+
     #[test]
     fn automatic_failures_are_quiet_and_checks_do_not_count_as_installation() {
         let mut updates = Updates::default();

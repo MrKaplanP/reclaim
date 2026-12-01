@@ -329,5 +329,7 @@
   "partition array checksum mismatch": "controlesom van de partitietabel komt niet overeen",
   "short disk GUID": "schijf-GUID te kort",
   "invalid disk GUID": "ongeldige schijf-GUID",
-  "unknown logical sector size": "onbekende logische sectorgrootte"
+  "unknown logical sector size": "onbekende logische sectorgrootte",
+  "Check for updates automatically": "Automatisch controleren op updates",
+  "Could not save the update preference.": "De updatevoorkeur kon niet worden opgeslagen."
 }

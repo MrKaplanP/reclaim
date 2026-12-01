@@ -96,6 +96,8 @@ export global Strings {
     in-out property <string> whats-new: "What’s new";
     in-out property <string> later: "Later";
     in-out property <string> hide-details: "Hide details";
+    in-out property <string> automatic-update-checks: "Check for updates automatically";
+    in-out property <string> automatic-update-check-save-failed: "Could not save the update preference.";
     in-out property <string> update-when-ready: "You can keep working and update later.";
     in-out property <string> update-after-work: "Finish the scan or recovery first, then update.";
     in-out property <string> no-release-notes: "No release notes.";
@@ -465,6 +467,48 @@ component TickBox inherits Rectangle {
     touch := TouchArea { x: -6px; y: -6px; width: parent.width + 12px; height: parent.height + 12px;
         enabled: root.enabled; mouse-cursor: pointer;
         clicked => { if root.tab-stop { focus.focus(); } root.toggled(); }
+    }
+}
+
+component SettingSwitch inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled();
+    width: 44px; height: 26px; horizontal-stretch: 0; vertical-stretch: 0;
+    forward-focus: focus;
+    accessible-role: switch; accessible-label: root.label; accessible-enabled: root.enabled;
+    accessible-checkable: true; accessible-checked: root.checked;
+    function activate() { if root.enabled { root.toggled(); } }
+    accessible-action-default => { root.activate(); }
+
+    border-radius: self.height / 2;
+    border-width: focus.ring ? 2px : root.checked ? 0px : 1px;
+    border-color: focus.ring ? Palette.accent : Palette.muted;
+    background: root.checked
+        ? (touch.has-hover ? Palette.primary-hover : Palette.primary)
+        : (touch.has-hover ? Palette.hover : Palette.subtle);
+    opacity: root.enabled ? 1 : 0.6;
+    animate background { duration: Motion.reduce ? 0ms : 120ms; }
+    Rectangle {
+        width: 18px; height: self.width; border-radius: self.width / 2;
+        x: root.checked != Locale.rtl ? parent.width - self.width - 4px : 4px;
+        y: (parent.height - self.height) / 2;
+        background: root.checked ? white : Palette.muted;
+        animate x { duration: Motion.reduce ? 0ms : 120ms; }
+    }
+    focus := KeyFocus { enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                if !event.repeat { root.activate(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled; mouse-cursor: pointer;
+        clicked => { focus.focus(); root.activate(); }
     }
 }
 
@@ -967,10 +1011,15 @@ export component AppWindow inherits Window {
     in-out property <int> category;
     in property <string> update-status;
     in property <bool> updates-managed;
+    in property <bool> automatic-update-checks: true;
+    in property <bool> automatic-update-check-save-failed;
+    callback toggle-automatic-update-checks();
     in property <[ReleaseNoteBlock]> update-notes;
     in property <bool> update-busy;
     in property <bool> update-installing;
     in property <bool> update-notice;
+    private property <bool> update-dialog-open: root.update-notice && !root.updates-managed
+        && !root.busy && !root.recovering && !root.update-installing && !root.destination-review;
     in property <string> update-title;
     in-out property <bool> update-details-open;
     in property <bool> update-available;
@@ -1419,12 +1468,12 @@ export component AppWindow inherits Window {
                 Card { VerticalLayout {
                     SettingRow { icon: @image-url("icons/download.svg"); title: Strings.version + " " + root.version;
                         detail: root.update-available ? root.update-title : root.update-status;
-                        if root.update-available : Action {
+                        if root.update-available && !root.update-dialog-open : Action {
                             text: root.update-details-open ? Strings.hide-details : Strings.whats-new;
                             quiet: true;
                             clicked => { root.update-details-open = !root.update-details-open; }
                         }
-                        if !root.updates-managed : Action { enabled: !root.update-busy && (root.update-available ? !root.update-blocked : !root.update-check-feedback);
+                        if !root.updates-managed && !root.update-dialog-open : Action { enabled: !root.update-busy && (root.update-available ? !root.update-blocked : !root.update-check-feedback);
                             spinning: root.update-busy || (!root.update-available && root.update-check-feedback);
                             primary: root.update-available;
                             text: root.update-available ? root.update-label : Strings.check-for-updates;
@@ -1449,6 +1498,18 @@ export component AppWindow inherits Window {
                         }
                         if root.update-installing : UpdateProgress { progress: root.update-progress; status: root.update-status; }
                         if root.update-available && root.update-details-open : ReleaseNotes { notes: root.update-notes; }
+                    }
+                    if !root.updates-managed : RowDivider { }
+                    if !root.updates-managed : SettingRow {
+                        icon: @image-url("icons/refresh.svg");
+                        title: Strings.automatic-update-checks;
+                        detail: root.automatic-update-check-save-failed ? Strings.automatic-update-check-save-failed : "";
+                        SettingSwitch {
+                            label: Strings.automatic-update-checks;
+                            checked: root.automatic-update-checks;
+                            enabled: !root.update-dialog-open;
+                            toggled => { root.toggle-automatic-update-checks(); }
+                        }
                     }
                 } }
                 Rectangle { height: 8px; }
@@ -1514,7 +1575,7 @@ export component AppWindow inherits Window {
     // It waits while a scan or recovery runs, since updating restarts the app.
     // Focus starts on Later, the safe choice, and Tab cycles through the dialog's buttons only.
     // One dialog at a time: it also waits while the recovery destination is being reviewed.
-    if root.update-notice && !root.busy && !root.recovering && !root.update-installing && root.page != 2 && !root.destination-review : FocusScope {
+    if root.update-dialog-open : update-dialog := FocusScope {
         x: 0px; y: 0px; width: root.width; height: root.height;
         init => { notice-later.focus(); }
         key-pressed(event) => {

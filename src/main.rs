@@ -1751,7 +1751,25 @@ fn show_preview(ui: &AppWindow, token: i32, result: Result<image::RgbaImage, Str
     }
 }
 fn register_updates(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) -> Rc<RefCell<updates::Updates>> {
-    let updates = Rc::new(RefCell::new(updates::Updates::new()));
+    let updates = updates::Updates::new();
+    ui.set_automatic_update_checks(updates.automatic_checks());
+    let updates = Rc::new(RefCell::new(updates));
+    {
+        let updates = Rc::clone(&updates);
+        let weak = ui.as_weak();
+        ui.on_toggle_automatic_update_checks(move || {
+            if let Some(ui) = weak.upgrade()
+                && !ui.get_updates_managed()
+                && let Ok(mut updates) = updates.try_borrow_mut()
+            {
+                let enabled = !updates.automatic_checks();
+                let result = updates.set_automatic_checks(enabled);
+                ui.set_automatic_update_check_save_failed(result.is_err());
+                ui.set_automatic_update_checks(updates.automatic_checks());
+                ui.set_update_notice(updates.notice_visible);
+            }
+        });
+    }
     {
         let updates = Rc::clone(&updates);
         ui.on_check_update(move || {

@@ -96,7 +96,8 @@ fn language_for_locale(locale: &str) -> Language {
         .unwrap_or(Language::English)
 }
 
-fn settings_path() -> Option<PathBuf> {
+/// Path to a Reclaim settings file in the platform configuration directory.
+pub fn config_path(file: &str) -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     let root = std::env::var_os("APPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]
@@ -107,10 +108,10 @@ fn settings_path() -> Option<PathBuf> {
     let root = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")));
-    root.map(|p| p.join("reclaim/language.json"))
+    root.map(|p| p.join("reclaim").join(file))
 }
 pub fn init() {
-    let Some(path) = settings_path() else {
+    let Some(path) = config_path("language.json") else {
         return;
     };
     let Ok(file) = std::fs::File::open(path) else {
@@ -128,7 +129,7 @@ pub fn init() {
 }
 pub fn set_preference(value: Preference) -> io::Result<()> {
     PREFERENCE.store(value as u8, Ordering::Relaxed);
-    let Some(path) = settings_path() else {
+    let Some(path) = config_path("language.json") else {
         return Ok(());
     };
     let folder = path

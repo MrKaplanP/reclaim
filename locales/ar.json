@@ -329,5 +329,7 @@
   "partition array checksum mismatch": "المجموع الاختباري لجدول الأقسام غير مطابق",
   "short disk GUID": "مُعرّف GUID للقرص قصير جدًا",
   "invalid disk GUID": "مُعرّف GUID للقرص غير صالح",
-  "unknown logical sector size": "حجم القطاع المنطقي غير معروف"
+  "unknown logical sector size": "حجم القطاع المنطقي غير معروف",
+  "Check for updates automatically": "التحقق تلقائيًا من وجود تحديثات",
+  "Could not save the update preference.": "تعذّر حفظ تفضيل التحديث."
 }

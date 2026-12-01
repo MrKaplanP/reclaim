@@ -109,6 +109,8 @@ ui_strings! {
     set_updates => "Updates",
     set_later => "Later",
     set_hide_details => "Hide details",
+    set_automatic_update_checks => "Check for updates automatically",
+    set_automatic_update_check_save_failed => "Could not save the update preference.",
     set_update_when_ready => "You can keep working and update later.",
     set_update_after_work => "Finish the scan or recovery first, then update.",
     set_no_release_notes => "No release notes.",

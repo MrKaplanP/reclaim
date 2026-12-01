@@ -90,6 +90,11 @@ impl Bounds {
 /// renderer does, so a row scrolled under a header or a button cut off at the
 /// edge of a scroll view is judged by the part a user can see.
 pub fn assert_controls_clear(ui: &impl ElementRoot, window: (f32, f32), context: &str) {
+    assert_control_bounds(&ui.root_element(), window, context);
+}
+
+/// Check a modal independently of the dimmed controls behind its backdrop.
+pub fn assert_control_bounds(root: &ElementHandle, window: (f32, f32), context: &str) {
     let screen = Bounds {
         x: 0.0,
         y: 0.0,
@@ -100,8 +105,7 @@ pub fn assert_controls_clear(ui: &impl ElementRoot, window: (f32, f32), context:
     // that contains it (nested viewports intersect).
     let mut controls: Vec<(AccessibleRole, String, Bounds, Bounds)> = Vec::new();
     for role in CONTROLS {
-        for element in ui
-            .root_element()
+        for element in root
             .query_descendants()
             .match_accessible_role(role)
             .find_all()
@@ -111,8 +115,7 @@ pub fn assert_controls_clear(ui: &impl ElementRoot, window: (f32, f32), context:
             controls.push((role, name, bounds, bounds));
         }
     }
-    for viewport in ui
-        .root_element()
+    for viewport in root
         .query_descendants()
         .match_inherits("Flickable")
         .find_all()

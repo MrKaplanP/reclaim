@@ -329,5 +329,7 @@
   "partition array checksum mismatch": "partition array checksum mismatch",
   "short disk GUID": "short disk GUID",
   "invalid disk GUID": "invalid disk GUID",
-  "unknown logical sector size": "unknown logical sector size"
+  "unknown logical sector size": "unknown logical sector size",
+  "Check for updates automatically": "Check for updates automatically",
+  "Could not save the update preference.": "Could not save the update preference."
 }
