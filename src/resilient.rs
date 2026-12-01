@@ -124,6 +124,7 @@ pub(crate) fn scan(
     mut event: impl FnMut(Event),
     buffer_size: usize,
     area_end: &dyn Fn(u64) -> u64,
+    media: crate::ScanMedia,
 ) -> io::Result<()> {
     let damage = Rc::new(RefCell::new(Damage::default()));
     let mut reader = Reader {
@@ -153,6 +154,7 @@ pub(crate) fn scan(
                 .next_back()
                 .is_none_or(|(_, &stop)| offset >= stop)
         }),
+        media,
     );
     for (offset, bytes) in damage.borrow_mut().pending.drain(..) {
         event(Event::Unreadable { offset, bytes });
@@ -216,6 +218,7 @@ mod tests {
                 },
                 32768,
                 &|_| u64::MAX,
+                crate::ScanMedia::ALL,
             )
             .unwrap();
             assert_eq!(found, vec![0, 12288, 28672], "alignment {alignment}");
@@ -247,6 +250,7 @@ mod tests {
                 },
                 4096,
                 &|_| u64::MAX,
+                crate::ScanMedia::ALL,
             )
             .unwrap();
             found
@@ -261,15 +265,25 @@ mod tests {
         let mut source = device();
         source.error = if cfg!(windows) { 5 } else { 13 };
         assert!(
-            scan(&mut source, &AtomicBool::new(false), |_| {}, 32768, &|_| {
-                u64::MAX
-            })
+            scan(
+                &mut source,
+                &AtomicBool::new(false),
+                |_| {},
+                32768,
+                &|_| u64::MAX,
+                crate::ScanMedia::ALL
+            )
             .is_err()
         );
         let mut source = device();
-        scan(&mut source, &AtomicBool::new(true), |_| {}, 32768, &|_| {
-            u64::MAX
-        })
+        scan(
+            &mut source,
+            &AtomicBool::new(true),
+            |_| {},
+            32768,
+            &|_| u64::MAX,
+            crate::ScanMedia::ALL,
+        )
         .unwrap();
         assert_eq!(source.reads, 0);
     }
@@ -345,6 +359,7 @@ mod overlap_tests {
             },
             16384,
             &|_| u64::MAX,
+            crate::ScanMedia::ALL,
         )
         .unwrap();
         assert_eq!(found, vec![(12288, "pdf")]);
