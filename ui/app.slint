@@ -357,9 +357,12 @@ component Card inherits Rectangle { clip: true; background: Palette.surface; bor
 // for stopping work in progress, outlined otherwise, borderless (`quiet`) for low-emphasis actions.
 // Rotate the path coordinates: the software renderer does not implement item rotation.
 component RefreshSpin inherits Path {
+    in property <bool> running;
     private property <duration> started;
-    init => { root.started = animation-tick(); }
-    private property <angle> phase: Motion.reduce ? 0deg : mod((animation-tick() - root.started) / 1ms, 700) / 700 * 360deg;
+    changed running => {
+        if root.running && !Motion.reduce { root.started = animation-tick(); }
+    }
+    private property <angle> phase: !root.running || Motion.reduce ? 0deg : mod((animation-tick() - root.started) / 1ms, 700) / 700 * 360deg;
     pure function rx(x: float, y: float) -> float { return 12 + (x - 12) * cos(root.phase) - (y - 12) * sin(root.phase); }
     pure function ry(x: float, y: float) -> float { return 12 + (x - 12) * sin(root.phase) + (y - 12) * cos(root.phase); }
     viewbox-width: 24; viewbox-height: 24;
@@ -417,8 +420,11 @@ component Action inherits Rectangle {
     }
     Row { padding-left: 14px; padding-right: 14px; spacing: 8px;
         if root.icon.width > 0 : Rectangle { width: 18px; height: 18px;
-            if root.spinning : RefreshSpin { width: parent.width; height: parent.height; stroke: root.filled ? white : Palette.accent; }
-            if !root.spinning : Image { width: parent.width; height: parent.height; source: root.icon; colorize: root.inactive ? Palette.muted : root.filled ? white : Palette.accent; }
+            spinner := RefreshSpin {
+                running: root.spinning; visible: root.spinning;
+                width: parent.width; height: parent.height; stroke: root.filled ? white : Palette.accent;
+            }
+            Image { visible: !root.spinning; width: parent.width; height: parent.height; source: root.icon; colorize: root.inactive ? Palette.muted : root.filled ? white : Palette.accent; }
         }
         caption := Label { font-size: 13px; font-weight: root.filled ? 600 : 500; min-width: 0px; horizontal-stretch: 1; overflow: elide; text: root.text; color: root.inactive ? Palette.muted : root.filled ? white : Palette.ink; vertical-alignment: center; }
     }

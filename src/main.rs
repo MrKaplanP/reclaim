@@ -984,6 +984,22 @@ impl Reclaim {
         };
         (status, detail)
     }
+    fn sync_drive_refresh(&self, ui: &AppWindow) {
+        ui.set_drives_refreshing(self.drives_loading);
+        ui.set_show_status(
+            self.busy
+                || self.scan_error.is_some()
+                || self.drives_error.is_some()
+                || self.status != FIRST_RUN_STATUS,
+        );
+        ui.set_error(
+            self.scan_error
+                .as_ref()
+                .or(self.drives_error.as_ref())
+                .map_or_default(|error| i18n::t(error))
+                .into(),
+        );
+    }
     fn sync_ui(&mut self, ui: &AppWindow) {
         let (visible, selected) = self.sync_files(ui);
         ui.set_source(
@@ -996,7 +1012,7 @@ impl Reclaim {
                 .into(),
         );
         ui.set_busy(self.busy);
-        ui.set_drives_refreshing(self.drives_loading);
+        self.sync_drive_refresh(ui);
         let can_check = !self.working() && self.source.is_some();
         ui.set_can_check(can_check);
         let media_types = (1..reclaim::FILE_CATEGORIES.len())
@@ -1036,23 +1052,10 @@ impl Reclaim {
         ui.set_has_source(self.source.is_some());
         ui.set_scanned(self.scanned_source.is_some());
         ui.set_scan_failed(self.status == SCAN_FAILED_STATUS);
-        ui.set_show_status(
-            self.busy
-                || self.scan_error.is_some()
-                || self.drives_error.is_some()
-                || self.status != FIRST_RUN_STATUS,
-        );
         let (status, detail) = self.scan_status(std::time::Instant::now());
         ui.set_status(status.into());
         ui.set_scan_detail(detail.into());
         ui.set_needs_administrator(self.needs_administrator && !self.working());
-        ui.set_error(
-            self.scan_error
-                .as_ref()
-                .or(self.drives_error.as_ref())
-                .map_or_default(|error| i18n::t(error))
-                .into(),
-        );
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_precision_loss,
@@ -1600,9 +1603,18 @@ fn register_source_actions(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             s.choose_source();
         }
     });
-    action!(on_refresh, |s: &mut Reclaim, _: &AppWindow| {
-        s.refresh_drives();
-    });
+    {
+        let state = Rc::clone(state);
+        let weak = ui.as_weak();
+        ui.on_refresh(move || {
+            if let Some(ui) = weak.upgrade()
+                && let Ok(mut state) = state.try_borrow_mut()
+            {
+                state.refresh_drives();
+                state.sync_drive_refresh(&ui);
+            }
+        });
+    }
     action!(on_scan, |s: &mut Reclaim, ui: &AppWindow| {
         if ui.get_can_scan() && !s.working() {
             s.start();

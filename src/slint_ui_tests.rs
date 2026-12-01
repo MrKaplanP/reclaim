@@ -681,16 +681,16 @@ fn update_notice_can_be_dismissed_and_release_notes_open_only_on_request() {
 }
 
 #[test]
-fn refresh_buttons_animate_even_when_results_do_not_change() {
+fn refresh_buttons_animate_even_when_results_do_not_change()
+-> Result<(), Box<dyn std::error::Error>> {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
         i_slint_backend_testing::TestingBackendOptions {
             renderer_name: Some("software".into()),
             mock_time: true,
             ..Default::default()
         },
-    )))
-    .unwrap();
-    let ui = AppWindow::new().unwrap();
+    )))?;
+    let ui = AppWindow::new()?;
     ui_text::apply(&ui);
     let drives = Rc::new(std::cell::Cell::new(0));
     let checks = Rc::new(std::cell::Cell::new(0));
@@ -698,21 +698,25 @@ fn refresh_buttons_animate_even_when_results_do_not_change() {
     ui.on_refresh(move || count.set(count.get() + 1));
     let count = Rc::clone(&checks);
     ui.on_check_update(move || count.set(count.get() + 1));
-    ui.show().unwrap();
+    ui.show()?;
     ui.window().set_size(slint::PhysicalSize::new(900, 640));
     for (page, label, count) in [(0, "Refresh", drives), (2, "Check for updates", checks)] {
         ui.set_page(page);
-        ui.window().take_snapshot().unwrap();
+        ui.window().take_snapshot()?;
         let button =
             i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, &i18n::t(label))
                 .next()
-                .unwrap();
+                .ok_or("refresh button is missing")?;
         let position = button.absolute_position();
         let size = button.size();
         let center = slint::LogicalPosition::new(
             position.x + size.width / 2.0,
             position.y + size.height / 2.0,
         );
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved { position: center });
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(150));
+        ui.window().take_snapshot()?;
         ui.window()
             .dispatch_event(slint::platform::WindowEvent::PointerPressed {
                 position: center,
@@ -725,28 +729,60 @@ fn refresh_buttons_animate_even_when_results_do_not_change() {
             });
         i_slint_backend_testing::mock_elapsed_time(Duration::ZERO);
         assert_eq!(count.get(), 1);
-        assert!(!button.accessible_enabled().unwrap());
+        assert!(
+            !button
+                .accessible_enabled()
+                .ok_or("button enabled state is missing")?
+        );
         button.invoke_accessible_default_action();
         assert_eq!(count.get(), 1, "coalesce repeated clicks while refreshing");
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(150));
-        slint::platform::update_timers_and_animations();
-        let first = ui.window().take_snapshot().unwrap();
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(150));
-        slint::platform::update_timers_and_animations();
-        let second = ui.window().take_snapshot().unwrap();
+        let first = ui.window().take_snapshot()?;
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(16));
+        let second = ui.window().take_snapshot()?;
+        let spinner =
+            i_slint_backend_testing::ElementHandle::find_by_element_id(&ui, "Action::spinner")
+                .find(|spinner| {
+                    let icon = spinner.absolute_position();
+                    icon.x >= position.x
+                        && icon.x < position.x + size.width
+                        && icon.y >= position.y
+                        && icon.y < position.y + size.height
+                })
+                .ok_or("refresh spinner is missing")?;
+        let icon = spinner.absolute_position();
+        let icon_size = spinner.size();
+        let stride = usize::try_from(first.width())?;
+        let icon_moved = first
+            .as_slice()
+            .chunks_exact(stride)
+            .zip(second.as_slice().chunks_exact(stride))
+            .zip(0_u16..)
+            .filter(|(_, y)| f32::from(*y) >= icon.y && f32::from(*y) < icon.y + icon_size.height)
+            .any(|((before, after), _)| {
+                before
+                    .iter()
+                    .zip(after)
+                    .zip(0_u16..)
+                    .any(|((before, after), x)| {
+                        let x = f32::from(x);
+                        x >= icon.x && x < icon.x + icon_size.width && before != after
+                    })
+            });
         assert!(
-            first.as_bytes() != second.as_bytes(),
-            "refresh icon should visibly rotate"
+            icon_moved,
+            "refresh icon should visibly rotate within one frame"
         );
         assert!(if page == 0 {
             ui.get_refresh_feedback()
         } else {
             ui.get_update_check_feedback()
         });
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(401));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(685));
         slint::platform::update_timers_and_animations();
         assert!(
-            button.accessible_enabled().unwrap(),
+            button
+                .accessible_enabled()
+                .ok_or("button enabled state is missing")?,
             "a quick unchanged result still gets 700ms of feedback"
         );
         button.invoke_accessible_default_action();
@@ -764,7 +800,9 @@ fn refresh_buttons_animate_even_when_results_do_not_change() {
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(701));
         slint::platform::update_timers_and_animations();
         assert!(
-            !button.accessible_enabled().unwrap(),
+            !button
+                .accessible_enabled()
+                .ok_or("button enabled state is missing")?,
             "keep spinning until the real request finishes"
         );
         if page == 0 {
@@ -772,8 +810,13 @@ fn refresh_buttons_animate_even_when_results_do_not_change() {
         } else {
             ui.set_update_busy(false);
         }
-        assert!(button.accessible_enabled().unwrap());
+        assert!(
+            button
+                .accessible_enabled()
+                .ok_or("button enabled state is missing")?
+        );
     }
+    Ok(())
 }
 
 #[test]
