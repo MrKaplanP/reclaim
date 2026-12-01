@@ -688,6 +688,10 @@ fn update_notice_can_be_dismissed_and_release_notes_open_only_on_request() {
 }
 
 #[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions fail the test while setup errors propagate with ?"
+)]
 fn refresh_buttons_animate_even_when_results_do_not_change()
 -> Result<(), Box<dyn std::error::Error>> {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
@@ -827,6 +831,10 @@ fn refresh_buttons_animate_even_when_results_do_not_change()
 }
 
 #[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions fail the test while setup errors propagate with ?"
+)]
 fn caption_button_activates_once_when_a_key_is_held() -> Result<(), Box<dyn std::error::Error>> {
     use slint::platform::{Key, PointerEventButton, WindowEvent};
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(

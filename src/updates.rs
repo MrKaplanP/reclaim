@@ -304,9 +304,10 @@ impl Updates {
                         }
                         Err(e) => {
                             if opened_installer
-                                && self.downloaded.as_ref().is_some_and(|path| {
-                                    matches!(path.try_exists(), Ok(false))
-                                })
+                                && self
+                                    .downloaded
+                                    .as_ref()
+                                    .is_some_and(|path| matches!(path.try_exists(), Ok(false)))
                             {
                                 self.downloaded = None;
                             }
@@ -494,6 +495,10 @@ mod tests {
         assert!(updates.notice_visible);
     }
     #[test]
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "test assertions fail the test while file errors propagate with ?"
+    )]
     fn automatic_opt_out_persists_and_manual_results_still_open_the_notice() -> anyhow::Result<()> {
         let folder = tempfile::tempdir()?;
         let path = folder
