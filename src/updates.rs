@@ -130,9 +130,10 @@ impl Updates {
         if manual {
             self.status = "Checking for updates…".into();
         }
-        std::thread::spawn(move || {
+        let work = move || {
             tx.send(Message::Checked(updater::check())).ok();
-        });
+        };
+        std::thread::Builder::new().spawn(work).ok();
     }
     pub fn apply(&mut self) {
         if crate::update_runtime::package_managed() || self.busy() {
@@ -145,12 +146,13 @@ impl Updates {
             self.progress = 0.0;
             self.notice_visible = false;
             self.receiver = Some(rx);
-            std::thread::spawn(move || {
+            let work = move || {
                 tx.send(Message::Finished(
                     crate::installer::open_installer(&path).map(|()| None),
                 ))
                 .ok();
-            });
+            };
+            std::thread::Builder::new().spawn(work).ok();
             return;
         }
         let Some(release) = self.release.clone() else {
@@ -161,7 +163,7 @@ impl Updates {
         self.installing = true;
         self.notice_visible = false;
         self.receiver = Some(rx);
-        std::thread::spawn(move || {
+        let work = move || {
             let progress = |done, total: u64| {
                 tx.send(Message::Progress(done, total)).ok();
             };
@@ -176,7 +178,8 @@ impl Updates {
                 updater::install_with_progress(&release, progress).map(|()| None)
             };
             tx.send(Message::Finished(result)).ok();
-        });
+        };
+        std::thread::Builder::new().spawn(work).ok();
     }
     pub fn poll(&mut self) {
         while let Some(receiver) = &self.receiver {

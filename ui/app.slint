@@ -395,7 +395,8 @@ component Action inherits Rectangle {
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
-    accessible-action-default => { if root.enabled { root.clicked(); } }
+    function activate() { if root.enabled { root.clicked(); } }
+    accessible-action-default => { root.activate(); }
     border-radius: Metrics.radius;
     border-width: focus.ring ? 2px : root.filled || quiet ? 0px : 1px;
     border-color: focus.ring ? Palette.accent : Palette.line;
@@ -403,11 +404,14 @@ component Action inherits Rectangle {
         : stop ? (touch.pressed ? Palette.stop-pressed : touch.has-hover ? Palette.stop-hover : Palette.stop)
         : primary ? (touch.pressed ? Palette.primary-pressed : touch.has-hover ? Palette.primary-hover : Palette.primary)
         : touch.pressed ? Palette.line : touch.has-hover ? Palette.subtle : quiet ? transparent : Palette.surface;
-    animate background { duration: 120ms; }
+    animate background { duration: Motion.reduce ? 0ms : 120ms; }
     opacity: enabled || spinning || root.inactive ? 1 : 0.45;
     focus := KeyFocus { enabled: root.enabled;
         key-pressed(event) => {
-            if event.text == Key.Space || event.text == Key.Return { root.clicked(); return accept; }
+            if event.text == Key.Space || event.text == Key.Return {
+                if !event.repeat { root.activate(); }
+                return accept;
+            }
             return reject;
         }
     }
@@ -418,7 +422,7 @@ component Action inherits Rectangle {
         }
         caption := Label { font-size: 13px; font-weight: root.filled ? 600 : 500; min-width: 0px; horizontal-stretch: 1; overflow: elide; text: root.text; color: root.inactive ? Palette.muted : root.filled ? white : Palette.ink; vertical-alignment: center; }
     }
-    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { focus.focus(); root.activate(); } }
 }
 
 // A tick box drawn to match the theme. File rows use it without a Tab stop: the list
@@ -845,14 +849,26 @@ component CaptionButton inherits Rectangle {
     in property <bool> danger;
     callback clicked();
     width: 46px; height: 36px;
+    forward-focus: focus;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
     background: touch.pressed ? (root.danger ? Palette.stop-pressed : Palette.line)
         : touch.has-hover ? (root.danger ? Palette.stop : Palette.subtle) : transparent;
-    animate background { duration: 100ms; }
+    animate background { duration: Motion.reduce ? 0ms : 100ms; }
+    border-width: focus.ring ? 2px : 0px;
+    border-color: Palette.accent;
+    focus := KeyFocus {
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                if !event.repeat { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
     Image { source: root.icon; width: 16px; height: 16px; colorize: root.danger && touch.has-hover ? #ffffff : Palette.ink; }
-    touch := TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
 }
 
 // Title bar for the frameless window on Windows and Linux: drag to move,

@@ -280,7 +280,7 @@ impl Reclaim {
         let media = self.media;
         let (tx, rx) = mpsc::sync_channel(256);
         self.receiver = Some(rx);
-        std::thread::spawn(move || {
+        let work = move || {
             let mut trace = diagnostics::ScanTrace::start(source_size, alignment);
             let result = (|| {
                 if cancel.load(Ordering::Relaxed) {
@@ -359,7 +359,8 @@ impl Reclaim {
             let result = result.map_err(|e| e.to_string());
             // Nobody is waiting for the result once the window has closed.
             tx.send(Message::Done(result)).ok();
-        });
+        };
+        std::thread::Builder::new().spawn(work).ok();
     }
     fn visible_result_indices(&self) -> Vec<usize> {
         let query = self.filter.trim().to_lowercase();
@@ -538,7 +539,7 @@ impl Reclaim {
         let cancel = Arc::clone(&self.export_cancel);
         let alignment = self.source_alignment;
         let source_size = self.source_size;
-        std::thread::spawn(move || {
+        let work = move || {
             let started = diagnostics::debug_enabled().then(std::time::Instant::now);
             let mut count = 0usize;
             diagnostics::checkpoint(format_args!("recovery.start selected={}", files.len()));
@@ -594,7 +595,8 @@ impl Reclaim {
                 ));
             }
             tx.send(result).ok();
-        });
+        };
+        std::thread::Builder::new().spawn(work).ok();
     }
     /// Collects a finished recovery; returns whether anything changed.
     fn poll_recovery(&mut self) -> bool {
@@ -638,9 +640,10 @@ impl Reclaim {
         }
         let (tx, rx) = mpsc::channel();
         self.drive_receiver = Some(rx);
-        std::thread::spawn(move || {
+        let work = move || {
             tx.send(drives::discover()).ok();
-        });
+        };
+        std::thread::Builder::new().spawn(work).ok();
     }
     /// Discovery has no timeout of its own, so one call stuck on a sleeping or
     /// unplugged device would spin the refresh button for good. Stop waiting;
@@ -1457,11 +1460,12 @@ fn register_settings(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
     }
     ui.on_open_link(|link| {
         let url = about_link_url(link);
-        std::thread::spawn(move || {
+        let work = move || {
             if let Err(e) = installer::open_url(url) {
                 diagnostics::write(&format!("{e:#}"));
             }
-        });
+        };
+        std::thread::Builder::new().spawn(work).ok();
     });
     if let Some(folder) = diagnostics::log_folder() {
         ui.set_debug_log_ready(folder.join(diagnostics::DEBUG_LOG_NAME).is_file());
@@ -1487,42 +1491,57 @@ fn register_settings(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             let Some(folder) = diagnostics::log_folder() else {
                 return;
             };
+            let window = weak.clone();
             let weak = weak.clone();
-            std::thread::spawn(move || {
+            let launched = std::thread::Builder::new().spawn(move || {
                 let failed = installer::open_folder(folder).is_err();
                 weak.upgrade_in_event_loop(move |ui| ui.set_debug_log_open_error(failed))
                     .ok();
             });
+            if launched.is_err()
+                && let Some(ui) = window.upgrade()
+            {
+                ui.set_debug_log_open_error(true);
+            }
         });
     }
     {
         let state = Rc::clone(state);
         ui.on_open_saved_folder(move || {
-            if let Some(folder) = state.borrow().saved_folder.clone() {
-                std::thread::spawn(move || {
+            let folder = state
+                .try_borrow()
+                .ok()
+                .and_then(|state| state.saved_folder.clone());
+            if let Some(folder) = folder {
+                let work = move || {
                     if let Err(e) = installer::open_folder(&folder) {
                         diagnostics::write(&format!("{e:#}"));
                     }
-                });
+                };
+                std::thread::Builder::new().spawn(work).ok();
             }
         });
     }
     // Read off the UI thread: the desktop portal may be slow to answer.
     {
         let weak = ui.as_weak();
-        std::thread::spawn(move || {
+        let work = move || {
             if motion::reduce_motion() {
                 weak.upgrade_in_event_loop(|ui| ui.global::<Motion<'_>>().set_reduce(true))
                     .ok();
             }
-        });
+        };
+        std::thread::Builder::new().spawn(work).ok();
     }
     #[cfg(windows)]
     {
         let state = Rc::clone(state);
         let weak = ui.as_weak();
         ui.on_restart_as_administrator(move || {
-            if state.borrow().working() || !state.borrow().needs_administrator {
+            if !state
+                .try_borrow()
+                .is_ok_and(|state| !state.working() && state.needs_administrator)
+            {
                 return;
             }
             let error = match native_process::restart_elevated() {
@@ -1535,9 +1554,11 @@ fn register_settings(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
                 }
                 Err(error) => i18n::explain("Could not restart as administrator: {0}", error),
             };
-            state.borrow_mut().scan_error = Some(error);
-            if let Some(ui) = weak.upgrade() {
-                state.borrow_mut().sync_ui(&ui);
+            if let Ok(mut state) = state.try_borrow_mut() {
+                state.scan_error = Some(error);
+                if let Some(ui) = weak.upgrade() {
+                    state.sync_ui(&ui);
+                }
             }
         });
     }
@@ -1551,7 +1572,9 @@ fn register_source_actions(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             let weak = ui.as_weak();
             ui.$method(move || {
                 if let Some(ui) = weak.upgrade() {
-                    let mut state = state.borrow_mut();
+                    let Ok(mut state) = state.try_borrow_mut() else {
+                        return;
+                    };
                     ($body)(&mut *state, &ui);
                     state.sync_ui(&ui);
                 }
@@ -1564,7 +1587,7 @@ fn register_source_actions(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             let state = state.clone();
             let weak = ui.as_weak();
             ui.$method(move |$arg: $ty| {
-                let mut $s = state.borrow_mut();
+                let Ok(mut $s) = state.try_borrow_mut() else { return };
                 $body
                 if let Some(ui) = weak.upgrade() {
                     $s.sync_ui(&ui);
@@ -1661,7 +1684,9 @@ fn register_preview(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             let Ok(index) = usize::try_from(i) else {
                 return;
             };
-            let mut s = state.borrow_mut();
+            let Ok(mut s) = state.try_borrow_mut() else {
+                return;
+            };
             s.inspected = Some(index);
             let Some(f) = s.results.get(index) else {
                 return;
@@ -1680,12 +1705,15 @@ fn register_preview(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
                 let alignment = s.source_alignment;
                 let weak = ui.as_weak();
                 let token = ui.get_preview_token();
-                std::thread::spawn(move || {
+                let launched = std::thread::Builder::new().spawn(move || {
                     let result = preview::load(&f, handle, alignment).map_err(|e| format!("{e:#}"));
                     // Fails only when the event loop has already quit.
                     weak.upgrade_in_event_loop(move |ui| show_preview(&ui, token, result))
                         .ok();
                 });
+                if let Err(error) = launched {
+                    show_preview(&ui, token, Err(error.to_string()));
+                }
             }
         });
     }
@@ -1714,20 +1742,30 @@ fn register_updates(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) -> Rc<RefCell<
     let updates = Rc::new(RefCell::new(updates::Updates::new()));
     {
         let updates = Rc::clone(&updates);
-        ui.on_check_update(move || updates.borrow_mut().check());
+        ui.on_check_update(move || {
+            if let Ok(mut updates) = updates.try_borrow_mut() {
+                updates.check();
+            }
+        });
     }
     {
         let updates = Rc::clone(&updates);
-        ui.on_dismiss_update(move || updates.borrow_mut().dismiss());
+        ui.on_dismiss_update(move || {
+            if let Ok(mut updates) = updates.try_borrow_mut() {
+                updates.dismiss();
+            }
+        });
     }
     {
         let updates = Rc::clone(&updates);
         let state = Rc::clone(state);
         let weak = ui.as_weak();
         ui.on_apply_update(move || {
-            if !state.borrow().working() {
-                updates.borrow_mut().apply();
-                if updates.borrow().installing()
+            if state.try_borrow().is_ok_and(|state| !state.working())
+                && let Ok(mut updates) = updates.try_borrow_mut()
+            {
+                updates.apply();
+                if updates.installing()
                     && let Some(ui) = weak.upgrade()
                 {
                     ui.set_page(2);
@@ -1757,14 +1795,18 @@ fn start_polling(
             Duration::from_millis(100),
             move || {
                 if let Some(ui) = weak.upgrade() {
-                    let mut s = state.borrow_mut();
+                    let Ok(mut s) = state.try_borrow_mut() else {
+                        return;
+                    };
                     let changed_language =
                         last_language.replace(i18n::preference()) != i18n::preference();
                     s.poll_check(&ui);
                     if s.poll() || changed_language {
                         s.sync_ui(&ui);
                     }
-                    let mut updates = updates.borrow_mut();
+                    let Ok(mut updates) = updates.try_borrow_mut() else {
+                        return;
+                    };
                     if !s.working() && started.elapsed() >= Duration::from_secs(30) {
                         updates.check_automatically();
                     }
@@ -1850,7 +1892,7 @@ fn show_sectors(state: &mut Reclaim, ui: &AppWindow, action: SectorAction) {
     ui.set_page(4);
     let (sender, receiver) = mpsc::channel();
     state.check_receiver = Some(receiver);
-    std::thread::spawn(move || {
+    let work = move || {
         let result = reader.and_then(|reader| {
             let image = match action {
                 SectorAction::Compare(path) => Some(sector_view::Image::open(path)?),
@@ -1863,7 +1905,8 @@ fn show_sectors(state: &mut Reclaim, ui: &AppWindow, action: SectorAction) {
             sector_view::read(reader, size, offset, image, previous_offset)
         });
         sender.send(CheckResult::Sector(result)).ok();
-    });
+    };
+    std::thread::Builder::new().spawn(work).ok();
 }
 fn register_drive_checks(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
     {
@@ -1873,7 +1916,9 @@ fn register_drive_checks(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             let Some(ui) = weak.upgrade() else {
                 return;
             };
-            let mut state = state.borrow_mut();
+            let Ok(mut state) = state.try_borrow_mut() else {
+                return;
+            };
             let Some(report) = &state.check_report else {
                 return;
             };
@@ -1900,7 +1945,9 @@ fn register_drive_checks(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
                     1 => SectorAction::Next,
                     _ => SectorAction::Jump,
                 };
-                show_sectors(&mut state.borrow_mut(), &ui, action);
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    show_sectors(&mut state, &ui, action);
+                }
             }
         });
     }
@@ -1925,7 +1972,9 @@ fn register_drive_checks(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             } else {
                 SectorAction::Clear
             };
-            show_sectors(&mut state.borrow_mut(), &ui, action);
+            if let Ok(mut state) = state.try_borrow_mut() {
+                show_sectors(&mut state, &ui, action);
+            }
         });
     }
     {
@@ -1935,7 +1984,9 @@ fn register_drive_checks(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             let Some(ui) = weak.upgrade() else {
                 return;
             };
-            let mut state = state.borrow_mut();
+            let Ok(mut state) = state.try_borrow_mut() else {
+                return;
+            };
             let Some(path) = state.source.clone() else {
                 return;
             };
@@ -1959,10 +2010,11 @@ fn register_drive_checks(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             ui.set_sector_prev(false);
             ui.set_sector_next(false);
             ui.set_can_view_sectors(false);
-            std::thread::spawn(move || {
+            let work = move || {
                 let report = drive_check::check(&path, drive.as_ref());
                 sender.send(CheckResult::Source(Box::new(report))).ok();
-            });
+            };
+            std::thread::Builder::new().spawn(work).ok();
         });
     }
     {
@@ -1981,7 +2033,9 @@ fn register_drive_checks(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             if ui.get_check_running() {
                 return;
             }
-            let mut state = state.borrow_mut();
+            let Ok(mut state) = state.try_borrow_mut() else {
+                return;
+            };
             let Some(report) = &state.check_report else {
                 return;
             };
@@ -1994,13 +2048,14 @@ fn register_drive_checks(ui: &AppWindow, state: &Rc<RefCell<Reclaim>>) {
             ui.set_check_running(true);
             let (sender, receiver) = mpsc::channel();
             state.check_receiver = Some(receiver);
-            std::thread::spawn(move || {
+            let work = move || {
                 let result = source.and_then(|(mut reader, offset, len)| {
                     let fs = reclaim::partition::filesystem(&mut reader, offset, len)?;
                     Ok(drive_check::partition_detail(offset, len, fs))
                 });
                 sender.send(CheckResult::Partition(result)).ok();
-            });
+            };
+            std::thread::Builder::new().spawn(work).ok();
         });
     }
 }

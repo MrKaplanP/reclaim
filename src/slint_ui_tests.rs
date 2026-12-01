@@ -776,6 +776,48 @@ fn refresh_buttons_animate_even_when_results_do_not_change() {
     }
 }
 
+#[test]
+fn caption_button_activates_once_when_a_key_is_held() -> Result<(), Box<dyn std::error::Error>> {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            renderer_name: Some("software".into()),
+            ..Default::default()
+        },
+    )))?;
+    let ui = AppWindow::new()?;
+    let clicks = Rc::new(std::cell::Cell::new(0u32));
+    let counter = Rc::clone(&clicks);
+    ui.on_close_window(move || counter.set(counter.get().saturating_add(1)));
+    ui.show()?;
+    ui.window().set_size(slint::PhysicalSize::new(900, 640));
+    ui.window().take_snapshot()?;
+    let close = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, "Close")
+        .next()
+        .ok_or("close button is missing")?;
+    let origin = close.absolute_position();
+    let size = close.size();
+    let position =
+        slint::LogicalPosition::new(origin.x + size.width / 2.0, origin.y + size.height / 2.0);
+    let button = PointerEventButton::Left;
+    let window = ui.window();
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(clicks.get(), 1);
+
+    window.dispatch_event(WindowEvent::KeyPressed {
+        text: Key::Return.into(),
+    });
+    window.dispatch_event(WindowEvent::KeyPressRepeated {
+        text: Key::Return.into(),
+    });
+    window.dispatch_event(WindowEvent::KeyReleased {
+        text: Key::Return.into(),
+    });
+    assert_eq!(clicks.get(), 2);
+    Ok(())
+}
+
 /// A scan that finds thousands of files must not rebuild the list on every
 /// tick. The incremental sync has to produce exactly the rows a full rebuild
 /// would, through appends, selection changes, filters and a new scan.
